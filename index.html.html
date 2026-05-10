@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>꿈을 향해 반짝이는 우리들의 전시관</title>
+
+  <!--
+    dream_gallery.html
+    유치원 '나의 꿈' 온라인 전시관 웹앱
+    - 작품 추가/수정/삭제
+    - localStorage 저장
+    - 현재 그림 + 미래 모습 상세보기
+    - 자동 슬라이드
+    - 웹캠 손동작 제스처: MediaPipe Hands 사용
+
+    중요:
+    웹캠 손동작 기능은 인터넷 연결이 필요합니다.
+    MediaPipe 라이브러리를 CDN으로 불러오기 때문입니다.
+  -->
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    :root {
+      --pink: #ff79b8;
+      --sky: #6ecbff;
+      --mint: #8af0c8;
+      --lavender: #b99cff;
+      --yellow: #ffe48f;
+      --dark: #29304a;
+      --white: rgba(255, 255, 255, 0.88);
+      --shadow: 0 18px 50px rgba(81, 72, 132, 0.18);
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", sans-serif;
+      color: var(--dark);
+      background:
+        radial-gradient(circle at 20% 20%, rgba(255, 221, 245, 0.95), transparent 28%),
+        radial-gradient(circle at 82% 18%, rgba(210, 241, 255, 0.95), transparent 30%),
+        radial-gradient(circle at 50% 85%, rgba(255, 244, 184, 0.95), transparent 32%),
+        linear-gradient(135deg, #fff8fb, #eff9ff 50%, #fffdf0);
+      overflow-x: hidden;
+    }
+
+    .sparkle-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+
+    .sparkle {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      background: white;
+      border-radius: 50%;
+      opacity: 0.8;
+      animation: floatSparkle linear infinite;
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.95);
+    }
+
+    @keyframes floatSparkle {
+      from {
+        transform: translateY(110vh) scale(0.7);
+        opacity: 0;
+      }
+      15% {
+        opacity: 0.9;
+      }
+      to {
+        transform: translateY(-20vh) scale(1.3);
+        opacity: 0;
+      }
+    }
+
+    .cloud {
+      position: fixed;
+      width: 220px;
+      height: 70px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.55);
+      filter: blur(1px);
+      z-index: 0;
+      animation: cloudMove 28s linear infinite;
+    }
+
+    .cloud::before,
+    .cloud::after {
+      content: "";
+      position: absolute;
+      background: rgba(255, 255, 255, 0.6);
+      border-radius: 50%;
+    }
+
+    .cloud::before {
+      width: 88px;
+      height: 88px;
+      left: 38px;
+      top: -38px;
+    }
+
+    .cloud::after {
+      width: 108px;
+      height: 108px;
+      right: 35px;
+      top: -52px;
+    }
+
+    @keyframes cloudMove {
+      from { transform: translateX(-280px); }
+      to { transform: translateX(calc(100vw + 280px)); }
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    header {
+      max-width: 1240px;
+      margin: 0 auto 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      background: rgba(255, 255, 255, 0.62);
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      border-radius: 30px;
+      padding: 18px 22px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+    }
+
+    .title-area h1 {
+      margin: 0;
+      font-size: clamp(26px, 4vw, 46px);
+      letter-spacing: -0.04em;
+      color: #ff5ba9;
+      text-shadow: 2px 2px 0 white;
+    }
+
+    .title-area p {
+      margin: 5px 0 0;
+      font-size: clamp(14px, 1.8vw, 18px);
+      font-weight: 800;
+      color: #5f89ff;
+    }
+
+    .top-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    button,
+    label.upload-label {
+      border: none;
+      border-radius: 18px;
+      padding: 12px 16px;
+      font-size: 15px;
+      font-weight: 900;
+      cursor: pointer;
+      color: white;
+      background: var(--pink);
+      box-shadow: 0 6px 0 rgba(0, 0, 0, 0.12);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    button:hover,
+    label.upload-label:hover {
+      filter: brightness(1.03);
+      transform: translateY(-1px);
+    }
+
+    button:active,
+    label.upload-label:active {
+      transform: translateY(4px);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12);
+    }
+
+    .btn-sky { background: #3ab8ff; }
+    .btn-mint { background: #37d6a0; }
+    .btn-lavender { background: #9f7dff; }
+    .btn-yellow { background: #ffc933; color: #5a4300; }
+    .btn-gray { background: #eff2f7; color: #3d4458; }
+    .btn-danger { background: #ff7070; }
+
+    .main {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 18px;
+    }
+
+    .gallery-wrap,
+    .side-panel {
+      background: rgba(255, 255, 255, 0.72);
+      border: 2px solid rgba(255, 255, 255, 0.92);
+      border-radius: 30px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      padding: 18px;
+    }
+
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 18px;
+      min-height: 460px;
+    }
+
+    .card {
+      position: relative;
+      border-radius: 28px;
+      overflow: hidden;
+      background: white;
+      padding: 12px;
+      min-height: 285px;
+      box-shadow: 0 16px 32px rgba(124, 103, 171, 0.18);
+      cursor: pointer;
+      transform: translateZ(0);
+      transition: transform 0.24s ease, box-shadow 0.24s ease;
+      border: 4px solid rgba(255, 255, 255, 0.95);
+    }
+
+    .card:hover,
+    .card.active {
+      transform: scale(1.035) translateY(-4px);
+      box-shadow: 0 22px 42px rgba(255, 111, 181, 0.28);
+      outline: 5px solid rgba(255, 214, 245, 0.75);
+    }
+
+    .card::after {
+      content: "✨";
+      position: absolute;
+      right: 14px;
+      top: 12px;
+      font-size: 24px;
+      animation: twinkle 1.7s ease-in-out infinite;
+    }
+
+    @keyframes twinkle {
+      0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.55; }
+      50% { transform: scale(1.25) rotate(14deg); opacity: 1; }
+    }
+
+    .thumb {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border-radius: 20px;
+      object-fit: cover;
+      background: linear-gradient(135deg, #ffe5f2, #e0f4ff);
+      border: 3px solid #fff2fa;
+    }
+
+    .card h3 {
+      margin: 12px 0 4px;
+      font-size: 22px;
+      color: #ff5ba9;
+    }
+
+    .card .dream {
+      display: inline-block;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: #fff2bd;
+      color: #705000;
+      font-weight: 900;
+      font-size: 14px;
+    }
+
+    .card p {
+      margin: 9px 0 0;
+      color: #6a7288;
+      font-size: 14px;
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .empty {
+      display: grid;
+      place-items: center;
+      text-align: center;
+      min-height: 460px;
+      color: #7a85a1;
+      font-weight: 800;
+      line-height: 1.7;
+      border: 3px dashed rgba(134, 191, 255, 0.55);
+      border-radius: 28px;
+      background: rgba(255, 255, 255, 0.55);
+    }
+
+    .side-panel h2 {
+      margin: 0 0 10px;
+      color: #5c7cff;
+      font-size: 22px;
+    }
+
+    .gesture-box {
+      border-radius: 24px;
+      overflow: hidden;
+      background: #182033;
+      position: relative;
+      margin-bottom: 12px;
+    }
+
+    #webcam {
+      width: 100%;
+      display: block;
+      transform: scaleX(-1);
+    }
+
+    #gestureCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform: scaleX(-1);
+      pointer-events: none;
+    }
+
+    .gesture-status {
+      background: rgba(255, 255, 255, 0.75);
+      border-radius: 18px;
+      padding: 12px;
+      font-weight: 900;
+      color: #48506a;
+      line-height: 1.55;
+      margin-bottom: 12px;
+    }
+
+    .side-buttons {
+      display: grid;
+      gap: 9px;
+    }
+
+    .small-note {
+      font-size: 12px;
+      color: #7a8398;
+      line-height: 1.5;
+      margin-top: 12px;
+    }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: rgba(34, 28, 64, 0.42);
+      backdrop-filter: blur(10px);
+      padding: 24px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-backdrop.show {
+      display: flex;
+    }
+
+    .modal {
+      width: min(1120px, 100%);
+      max-height: 92vh;
+      overflow: auto;
+      background: rgba(255, 255, 255, 0.94);
+      border: 3px solid white;
+      border-radius: 36px;
+      padding: 22px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.25);
+      animation: popIn 0.28s ease;
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.92); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .modal-head h2 {
+      margin: 0;
+      font-size: clamp(24px, 3.5vw, 40px);
+      color: #ff5ba9;
+    }
+
+    .comparison {
+      display: grid;
+      grid-template-columns: 1fr 120px 1fr;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .image-box {
+      background: white;
+      border-radius: 28px;
+      padding: 14px;
+      border: 4px solid #fff1fb;
+      box-shadow: 0 14px 32px rgba(123, 96, 180, 0.15);
+    }
+
+    .image-box h3 {
+      margin: 0 0 10px;
+      text-align: center;
+      color: #5677ff;
+      font-size: 22px;
+    }
+
+    .image-box img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
+      background: linear-gradient(135deg, #fff6fb, #effaff);
+      border-radius: 20px;
+    }
+
+    .arrow {
+      text-align: center;
+      font-size: 54px;
+      color: #ffc633;
+      animation: glowPulse 1.4s ease-in-out infinite;
+    }
+
+    .arrow span {
+      display: block;
+      font-size: 16px;
+      color: #7a85a1;
+      font-weight: 900;
+      margin-top: 8px;
+    }
+
+    @keyframes glowPulse {
+      0%, 100% { filter: drop-shadow(0 0 6px rgba(255, 204, 57, 0.7)); transform: scale(1); }
+      50% { filter: drop-shadow(0 0 16px rgba(255, 112, 188, 0.95)); transform: scale(1.08); }
+    }
+
+    .cheer {
+      margin-top: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .cheer span {
+      padding: 9px 13px;
+      border-radius: 999px;
+      font-weight: 900;
+      background: #fff2bd;
+      color: #725100;
+    }
+
+    .desc {
+      text-align: center;
+      margin: 16px auto 0;
+      max-width: 760px;
+      line-height: 1.65;
+      color: #59627a;
+      font-weight: 700;
+    }
+
+    .settings {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(36, 32, 65, 0.42);
+      backdrop-filter: blur(10px);
+      padding: 24px;
+      overflow: auto;
+    }
+
+    .settings.show {
+      display: block;
+    }
+
+    .settings-panel {
+      max-width: 880px;
+      margin: 0 auto;
+      background: rgba(255, 255, 255, 0.96);
+      border-radius: 32px;
+      border: 3px solid white;
+      padding: 22px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.25);
+    }
+
+    .settings-panel h2 {
+      margin: 0 0 16px;
+      color: #ff5ba9;
+      font-size: 30px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+
+    .field {
+      display: grid;
+      gap: 7px;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    .field label {
+      font-size: 14px;
+      font-weight: 900;
+      color: #53607b;
+    }
+
+    input,
+    textarea {
+      width: 100%;
+      border: 3px solid #e9efff;
+      border-radius: 18px;
+      padding: 12px;
+      font: inherit;
+      outline: none;
+      background: #ffffff;
+    }
+
+    textarea {
+      min-height: 90px;
+      resize: vertical;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .preview-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 10px;
+    }
+
+    .preview-row img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
+      border-radius: 20px;
+      background: #f8fbff;
+      border: 3px solid #edf2ff;
+    }
+
+    .settings-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+      justify-content: flex-end;
+    }
+
+    .admin-list {
+      margin-top: 20px;
+      border-top: 2px dashed #e5ebff;
+      padding-top: 16px;
+    }
+
+    .admin-item {
+      display: grid;
+      grid-template-columns: 60px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 10px;
+      background: #f8fbff;
+      border-radius: 18px;
+      margin-bottom: 8px;
+    }
+
+    .admin-item img {
+      width: 60px;
+      height: 60px;
+      object-fit: cover;
+      border-radius: 14px;
+      background: white;
+    }
+
+    .admin-item strong {
+      display: block;
+      color: #ff5ba9;
+    }
+
+    .admin-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .admin-actions button {
+      padding: 9px 11px;
+      font-size: 13px;
+      border-radius: 14px;
+    }
+
+    .fullscreen-mode header,
+    .fullscreen-mode .side-panel {
+      display: none;
+    }
+
+    .fullscreen-mode .main {
+      display: block;
+      max-width: 1500px;
+    }
+
+    .fullscreen-mode .gallery-wrap {
+      min-height: calc(100vh - 48px);
+      display: flex;
+      align-items: center;
+    }
+
+    .fullscreen-mode .gallery {
+      width: 100%;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    }
+
+    @media (max-width: 940px) {
+      header,
+      .main {
+        grid-template-columns: 1fr;
+      }
+
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .top-buttons {
+        justify-content: flex-start;
+      }
+
+      .main {
+        display: block;
+      }
+
+      .side-panel {
+        margin-top: 18px;
+      }
+
+      .comparison {
+        grid-template-columns: 1fr;
+      }
+
+      .arrow {
+        transform: rotate(90deg);
+      }
+
+      .form-grid,
+      .preview-row {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="sparkle-layer" id="sparkleLayer"></div>
+  <div class="cloud" style="left: 0; top: 130px; animation-delay: -8s;"></div>
+  <div class="cloud" style="left: 0; top: 520px; animation-delay: -19s; transform: scale(.8);"></div>
+
+  <div class="app" id="app">
+    <header>
+      <div class="title-area">
+        <h1>꿈을 향해 반짝이는 우리들의 전시관 ✨</h1>
+        <p>Dream Together Exhibition · 현재의 그림에서 미래의 나를 만나요</p>
+      </div>
+      <div class="top-buttons">
+        <button class="btn-pink" id="openSettingsBtn">⚙️ 작품 추가/설정</button>
+        <button class="btn-yellow" id="fullscreenBtn">🖥 전시 모드</button>
+        <button class="btn-mint" id="autoSlideBtn">▶ 자동 슬라이드</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="gallery-wrap">
+        <div class="gallery" id="gallery"></div>
+      </section>
+
+      <aside class="side-panel">
+        <h2>손동작 조작</h2>
+        <div class="gesture-box">
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="gestureCanvas"></canvas>
+        </div>
+        <div class="gesture-status" id="gestureStatus">
+          웹캠 OFF<br>
+          버튼을 눌러 손동작 인식을 시작하세요.
+        </div>
+        <div class="side-buttons">
+          <button class="btn-sky" id="webcamBtn">🖐 웹캠 제스처 켜기</button>
+          <button class="btn-gray" id="prevBtn">⬅ 이전 작품</button>
+          <button class="btn-gray" id="nextBtn">다음 작품 ➡</button>
+          <button class="btn-lavender" id="openCurrentBtn">✨ 현재 작품 상세 보기</button>
+        </div>
+        <p class="small-note">
+          손을 오른쪽으로 움직이면 다음 작품, 왼쪽으로 움직이면 이전 작품으로 이동합니다.<br>
+          손을 화면 중앙에 1초 정도 유지하면 상세 보기가 열립니다.<br>
+          손바닥을 펼치면 상세 보기가 닫힙니다.<br><br>
+          ※ 웹캠 영상은 저장하지 않고 손동작 인식에만 사용합니다.
+        </p>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 작품 상세 보기 -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="detailTitle">나의 꿈</h2>
+        <button class="btn-gray" id="closeDetailBtn">닫기 ✕</button>
+      </div>
+      <div class="comparison">
+        <div class="image-box">
+          <h3>현재의 그림</h3>
+          <img id="detailDrawing" alt="현재 유아 그림">
+        </div>
+        <div class="arrow">➜<span>현재의 꿈 → 미래의 나</span></div>
+        <div class="image-box">
+          <h3>20년 뒤 미래 모습</h3>
+          <img id="detailFuture" alt="미래 모습">
+        </div>
+      </div>
+      <p class="desc" id="detailDesc"></p>
+      <div class="cheer">
+        <span>너의 꿈을 응원해!</span>
+        <span>넌 할 수 있어!</span>
+        <span>네가 최고야!</span>
+        <span>용기를 내!</span>
+        <span>오늘의 주인공은 너야!</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 설정 패널 -->
+  <div class="settings" id="settings">
+    <div class="settings-panel">
+      <h2>작품 추가/설정</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="childName">아이 이름</label>
+          <input id="childName" placeholder="예: 김하늘">
+        </div>
+        <div class="field">
+          <label for="childDream">아이의 꿈</label>
+          <input id="childDream" placeholder="예: 가수, 경찰관, 수의사">
+        </div>
+        <div class="field full">
+          <label for="childDesc">소개 문구</label>
+          <textarea id="childDesc" placeholder="예: 노래하는 걸 좋아하는 하늘이는 많은 사람들에게 행복을 주는 가수가 되고 싶어요."></textarea>
+        </div>
+        <div class="field">
+          <label>유아가 그린 그림 이미지</label>
+          <label class="upload-label btn-sky" for="drawingInput">그림 이미지 선택</label>
+          <input id="drawingInput" type="file" accept="image/*">
+        </div>
+        <div class="field">
+          <label>20년 뒤 미래 모습 이미지</label>
+          <label class="upload-label btn-lavender" for="futureInput">미래 이미지 선택</label>
+          <input id="futureInput" type="file" accept="image/*">
+        </div>
+      </div>
+
+      <div class="preview-row">
+        <img id="drawingPreview" alt="그림 미리보기">
+        <img id="futurePreview" alt="미래 모습 미리보기">
+      </div>
+
+      <div class="settings-buttons">
+        <button class="btn-mint" id="saveArtworkBtn">저장하기</button>
+        <button class="btn-gray" id="clearFormBtn">입력 초기화</button>
+        <button class="btn-danger" id="resetAllBtn">전체 작품 초기화</button>
+        <button class="btn-gray" id="closeSettingsBtn">닫기</button>
+      </div>
+
+      <div class="admin-list" id="adminList"></div>
+    </div>
+  </div>
+
+  <!-- MediaPipe Hands 라이브러리: 웹캠 손동작 인식용 -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <script>
+    // ==============================
+    // 기본 데이터와 상태 관리
+    // ==============================
+
+    const STORAGE_KEY = "dreamGalleryArtworks_v1";
+
+    let artworks = [];
+    let selectedIndex = 0;
+    let editingId = null;
+    let drawingData = "";
+    let futureData = "";
+    let autoSlideTimer = null;
+    let isWebcamOn = false;
+    let hands = null;
+    let camera = null;
+
+    // 손동작 오작동 방지를 위한 debounce 값
+    let lastGestureTime = 0;
+    let lastPalmX = null;
+    let centerHoldStart = null;
+
+    const GESTURE_COOLDOWN = 1200;
+    const SWIPE_THRESHOLD = 0.18;
+    const CENTER_HOLD_MS = 1000;
+
+    const gallery = document.getElementById("gallery");
+    const adminList = document.getElementById("adminList");
+    const settings = document.getElementById("settings");
+    const detailModal = document.getElementById("detailModal");
+    const app = document.getElementById("app");
+
+    const childName = document.getElementById("childName");
+    const childDream = document.getElementById("childDream");
+    const childDesc = document.getElementById("childDesc");
+    const drawingInput = document.getElementById("drawingInput");
+    const futureInput = document.getElementById("futureInput");
+    const drawingPreview = document.getElementById("drawingPreview");
+    const futurePreview = document.getElementById("futurePreview");
+
+    const webcam = document.getElementById("webcam");
+    const gestureCanvas = document.getElementById("gestureCanvas");
+    const gestureCtx = gestureCanvas.getContext("2d");
+    const gestureStatus = document.getElementById("gestureStatus");
+
+    // ==============================
+    // 반짝이 배경 생성
+    // ==============================
+
+    function createSparkles() {
+      const layer = document.getElementById("sparkleLayer");
+      layer.innerHTML = "";
+      for (let i = 0; i < 70; i++) {
+        const s = document.createElement("span");
+        s.className = "sparkle";
+        s.style.left = Math.random() * 100 + "vw";
+        s.style.animationDuration = 8 + Math.random() * 14 + "s";
+        s.style.animationDelay = -Math.random() * 14 + "s";
+        s.style.opacity = 0.25 + Math.random() * 0.65;
+        layer.appendChild(s);
+      }
+    }
+
+    // ==============================
+    // localStorage 저장/불러오기
+    // ==============================
+
+    function loadArtworks() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      artworks = raw ? JSON.parse(raw) : [];
+    }
+
+    function saveArtworks() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(artworks));
+    }
+
+    // ==============================
+    // 이미지 파일을 dataURL로 변환
+    // ==============================
+
+    function fileToDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    drawingInput.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      drawingData = await fileToDataURL(file);
+      drawingPreview.src = drawingData;
+    });
+
+    futureInput.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      futureData = await fileToDataURL(file);
+      futurePreview.src = futureData;
+    });
+
+    // ==============================
+    // 갤러리 렌더링
+    // ==============================
+
+    function renderGallery() {
+      gallery.innerHTML = "";
+
+      if (artworks.length === 0) {
+        gallery.innerHTML = `
+          <div class="empty" style="grid-column: 1 / -1;">
+            <div>
+              <div style="font-size: 54px;">🎨✨</div>
+              아직 추가된 작품이 없어요.<br>
+              오른쪽 위의 <b>작품 추가/설정</b> 버튼을 눌러<br>
+              유아의 그림과 미래 모습을 추가해보세요.
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      artworks.forEach((art, index) => {
+        const card = document.createElement("article");
+        card.className = "card" + (index === selectedIndex ? " active" : "");
+        card.innerHTML = `
+          <img class="thumb" src="${art.drawing}" alt="${art.name}의 그림">
+          <h3>${escapeHTML(art.name)}</h3>
+          <span class="dream">나의 꿈: ${escapeHTML(art.dream)}</span>
+          <p>${escapeHTML(art.desc || "너의 멋진 꿈을 응원해!")}</p>
+        `;
+        card.addEventListener("click", () => {
+          selectedIndex = index;
+          renderGallery();
+          openDetail(index);
+        });
+        gallery.appendChild(card);
+      });
+    }
+
+    function renderAdminList() {
+      adminList.innerHTML = "<h3>등록된 작품</h3>";
+
+      if (artworks.length === 0) {
+        adminList.innerHTML += `<p class="small-note">아직 등록된 작품이 없습니다.</p>`;
+        return;
+      }
+
+      artworks.forEach((art, index) => {
+        const item = document.createElement("div");
+        item.className = "admin-item";
+        item.innerHTML = `
+          <img src="${art.drawing}" alt="${art.name} 작품">
+          <div>
+            <strong>${escapeHTML(art.name)}</strong>
+            <span>${escapeHTML(art.dream)}</span>
+          </div>
+          <div class="admin-actions">
+            <button class="btn-sky" data-action="edit">수정</button>
+            <button class="btn-danger" data-action="delete">삭제</button>
+          </div>
+        `;
+
+        item.querySelector('[data-action="edit"]').onclick = () => editArtwork(art.id);
+        item.querySelector('[data-action="delete"]').onclick = () => deleteArtwork(art.id);
+        adminList.appendChild(item);
+      });
+    }
+
+    function escapeHTML(text) {
+      return String(text || "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    // ==============================
+    // 작품 추가/수정/삭제
+    // ==============================
+
+    function clearForm() {
+      editingId = null;
+      childName.value = "";
+      childDream.value = "";
+      childDesc.value = "";
+      drawingInput.value = "";
+      futureInput.value = "";
+      drawingData = "";
+      futureData = "";
+      drawingPreview.removeAttribute("src");
+      futurePreview.removeAttribute("src");
+      document.getElementById("saveArtworkBtn").textContent = "저장하기";
+    }
+
+    function saveArtwork() {
+      const name = childName.value.trim();
+      const dream = childDream.value.trim();
+      const desc = childDesc.value.trim();
+
+      if (!name || !dream) {
+        alert("아이 이름과 꿈을 입력해주세요.");
+        return;
+      }
+
+      if (!drawingData || !futureData) {
+        alert("유아 그림 이미지와 미래 모습 이미지를 모두 추가해주세요.");
+        return;
+      }
+
+      if (editingId) {
+        const index = artworks.findIndex(a => a.id === editingId);
+        if (index !== -1) {
+          artworks[index] = {
+            ...artworks[index],
+            name,
+            dream,
+            desc,
+            drawing: drawingData,
+            future: futureData
+          };
+        }
+      } else {
+        artworks.push({
+          id: Date.now().toString(),
+          name,
+          dream,
+          desc,
+          drawing: drawingData,
+          future: futureData
+        });
+        selectedIndex = artworks.length - 1;
+      }
+
+      saveArtworks();
+      renderGallery();
+      renderAdminList();
+      clearForm();
+    }
+
+    function editArtwork(id) {
+      const art = artworks.find(a => a.id === id);
+      if (!art) return;
+
+      editingId = id;
+      childName.value = art.name;
+      childDream.value = art.dream;
+      childDesc.value = art.desc || "";
+      drawingData = art.drawing;
+      futureData = art.future;
+      drawingPreview.src = drawingData;
+      futurePreview.src = futureData;
+      document.getElementById("saveArtworkBtn").textContent = "수정 저장하기";
+    }
+
+    function deleteArtwork(id) {
+      if (!confirm("이 작품을 삭제할까요?")) return;
+      artworks = artworks.filter(a => a.id !== id);
+      selectedIndex = Math.min(selectedIndex, Math.max(artworks.length - 1, 0));
+      saveArtworks();
+      renderGallery();
+      renderAdminList();
+    }
+
+    function resetAll() {
+      if (!confirm("전체 작품을 모두 삭제할까요?")) return;
+      artworks = [];
+      selectedIndex = 0;
+      saveArtworks();
+      renderGallery();
+      renderAdminList();
+      clearForm();
+    }
+
+    // ==============================
+    // 작품 상세보기
+    // ==============================
+
+    function openDetail(index = selectedIndex) {
+      if (artworks.length === 0) return;
+      selectedIndex = clampIndex(index);
+      const art = artworks[selectedIndex];
+
+      document.getElementById("detailTitle").textContent = `${art.name}의 꿈: ${art.dream}`;
+      document.getElementById("detailDrawing").src = art.drawing;
+      document.getElementById("detailFuture").src = art.future;
+      document.getElementById("detailDesc").textContent = art.desc || "너의 꿈을 응원해!";
+
+      detailModal.classList.add("show");
+      renderGallery();
+    }
+
+    function closeDetail() {
+      detailModal.classList.remove("show");
+    }
+
+    function clampIndex(index) {
+      if (artworks.length === 0) return 0;
+      if (index < 0) return artworks.length - 1;
+      if (index >= artworks.length) return 0;
+      return index;
+    }
+
+    function nextArtwork() {
+      if (artworks.length === 0) return;
+      selectedIndex = clampIndex(selectedIndex + 1);
+      renderGallery();
+    }
+
+    function prevArtwork() {
+      if (artworks.length === 0) return;
+      selectedIndex = clampIndex(selectedIndex - 1);
+      renderGallery();
+    }
+
+    // ==============================
+    // 전시 모드 / 자동 슬라이드
+    // ==============================
+
+    function toggleFullscreenMode() {
+      document.body.classList.toggle("fullscreen-mode");
+      const on = document.body.classList.contains("fullscreen-mode");
+      document.getElementById("fullscreenBtn").textContent = on ? "↩ 일반 모드" : "🖥 전시 모드";
+
+      if (on && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!on && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    function toggleAutoSlide() {
+      if (autoSlideTimer) {
+        clearInterval(autoSlideTimer);
+        autoSlideTimer = null;
+        document.getElementById("autoSlideBtn").textContent = "▶ 자동 슬라이드";
+      } else {
+        autoSlideTimer = setInterval(() => {
+          nextArtwork();
+        }, 5000);
+        document.getElementById("autoSlideBtn").textContent = "⏸ 자동 슬라이드 끄기";
+      }
+    }
+
+    // ==============================
+    // 웹캠 손동작 인식
+    // ==============================
+
+    async function toggleWebcamGesture() {
+      if (isWebcamOn) {
+        stopWebcamGesture();
+      } else {
+        await startWebcamGesture();
+      }
+    }
+
+    async function startWebcamGesture() {
+      if (!window.Hands || !window.Camera) {
+        alert("MediaPipe 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.");
+        return;
+      }
+
+      gestureStatus.innerHTML = "웹캠 준비 중...<br>카메라 권한을 허용해주세요.";
+
+      hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.65,
+        minTrackingConfidence: 0.65
+      });
+
+      hands.onResults(onHandResults);
+
+      camera = new Camera(webcam, {
+        onFrame: async () => {
+          await hands.send({ image: webcam });
+        },
+        width: 640,
+        height: 480
+      });
+
+      await camera.start();
+      isWebcamOn = true;
+      document.getElementById("webcamBtn").textContent = "🛑 웹캠 제스처 끄기";
+      gestureStatus.innerHTML = "웹캠 ON<br>손을 화면에 보여주세요.";
+    }
+
+    function stopWebcamGesture() {
+      if (camera) {
+        camera.stop();
+        camera = null;
+      }
+
+      const stream = webcam.srcObject;
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+      }
+      webcam.srcObject = null;
+
+      isWebcamOn = false;
+      gestureCtx.clearRect(0, 0, gestureCanvas.width, gestureCanvas.height);
+      document.getElementById("webcamBtn").textContent = "🖐 웹캠 제스처 켜기";
+      gestureStatus.innerHTML = "웹캠 OFF<br>버튼을 눌러 손동작 인식을 시작하세요.";
+    }
+
+    function onHandResults(results) {
+      const width = gestureCanvas.width = webcam.videoWidth || 640;
+      const height = gestureCanvas.height = webcam.videoHeight || 480;
+      gestureCtx.clearRect(0, 0, width, height);
+
+      if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+        lastPalmX = null;
+        centerHoldStart = null;
+        gestureStatus.innerHTML = "손을 찾는 중...<br>카메라 앞에서 손을 보여주세요.";
+        return;
+      }
+
+      const landmarks = results.multiHandLandmarks[0];
+
+      drawConnectors(gestureCtx, landmarks, HAND_CONNECTIONS, { color: "#8af0c8", lineWidth: 4 });
+      drawLandmarks(gestureCtx, landmarks, { color: "#ff79b8", lineWidth: 2 });
+
+      const wrist = landmarks[0];
+      const indexTip = landmarks[8];
+      const thumbTip = landmarks[4];
+      const middleTip = landmarks[12];
+      const ringTip = landmarks[16];
+      const pinkyTip = landmarks[20];
+
+      const palmX = wrist.x;
+      const now = Date.now();
+      const isCooldown = now - lastGestureTime < GESTURE_COOLDOWN;
+
+      // 손바닥이 펴진 상태 판단: 손가락 끝들이 손목보다 위쪽에 있으면 펼친 손으로 판단
+      const openPalm = [indexTip, middleTip, ringTip, pinkyTip].filter(p => p.y < wrist.y - 0.08).length >= 3;
+
+      // 엄지척 간단 판단: 엄지가 위로 올라가고 나머지는 접힌 상태에 가까우면 thumbs up
+      const thumbsUp = thumbTip.y < wrist.y - 0.18 && indexTip.y > wrist.y - 0.1 && middleTip.y > wrist.y - 0.1;
+
+      let actionText = "손 인식됨";
+
+      if (!isCooldown && lastPalmX !== null) {
+        const dx = palmX - lastPalmX;
+
+        // 화면은 좌우 반전되어 보이므로 실제 체감 방향에 맞춰 처리
+        if (dx > SWIPE_THRESHOLD) {
+          prevArtwork();
+          actionText = "⬅ 이전 작품";
+          lastGestureTime = now;
+          centerHoldStart = null;
+        } else if (dx < -SWIPE_THRESHOLD) {
+          nextArtwork();
+          actionText = "다음 작품 ➡";
+          lastGestureTime = now;
+          centerHoldStart = null;
+        }
+      }
+
+      // 중앙에 손이 머물면 상세보기 열기
+      const inCenter = palmX > 0.38 && palmX < 0.62;
+      if (!isCooldown && inCenter) {
+        if (!centerHoldStart) centerHoldStart = now;
+        if (now - centerHoldStart > CENTER_HOLD_MS) {
+          openDetail(selectedIndex);
+          actionText = "✨ 상세 보기 열기";
+          lastGestureTime = now;
+          centerHoldStart = null;
+        }
+      } else if (!inCenter) {
+        centerHoldStart = null;
+      }
+
+      // 손바닥 펼치기: 상세보기 닫기
+      if (!isCooldown && openPalm && detailModal.classList.contains("show")) {
+        closeDetail();
+        actionText = "상세 보기 닫기";
+        lastGestureTime = now;
+      }
+
+      // 엄지척: 자동 슬라이드 시작/정지
+      if (!isCooldown && thumbsUp) {
+        toggleAutoSlide();
+        actionText = "👍 자동 슬라이드 전환";
+        lastGestureTime = now;
+      }
+
+      lastPalmX = palmX;
+
+      gestureStatus.innerHTML = `
+        ${actionText}<br>
+        오른쪽 이동: 다음 작품 / 왼쪽 이동: 이전 작품<br>
+        중앙 1초 유지: 상세 보기
+      `;
+    }
+
+    // ==============================
+    // 키보드/터치 조작
+    // ==============================
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight") nextArtwork();
+      if (e.key === "ArrowLeft") prevArtwork();
+      if (e.key === " " || e.key === "Enter") openDetail(selectedIndex);
+      if (e.key === "Escape") {
+        closeDetail();
+        settings.classList.remove("show");
+      }
+    });
+
+    let touchStartX = 0;
+    document.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+    });
+
+    document.addEventListener("touchend", (e) => {
+      const diff = e.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(diff) > 60) {
+        diff > 0 ? prevArtwork() : nextArtwork();
+      }
+    });
+
+    // ==============================
+    // 버튼 이벤트 연결
+    // ==============================
+
+    document.getElementById("openSettingsBtn").onclick = () => {
+      settings.classList.add("show");
+      renderAdminList();
+    };
+
+    document.getElementById("closeSettingsBtn").onclick = () => settings.classList.remove("show");
+    document.getElementById("saveArtworkBtn").onclick = saveArtwork;
+    document.getElementById("clearFormBtn").onclick = clearForm;
+    document.getElementById("resetAllBtn").onclick = resetAll;
+
+    document.getElementById("closeDetailBtn").onclick = closeDetail;
+    detailModal.addEventListener("click", (e) => {
+      if (e.target === detailModal) closeDetail();
+    });
+
+    document.getElementById("prevBtn").onclick = prevArtwork;
+    document.getElementById("nextBtn").onclick = nextArtwork;
+    document.getElementById("openCurrentBtn").onclick = () => openDetail(selectedIndex);
+    document.getElementById("fullscreenBtn").onclick = toggleFullscreenMode;
+    document.getElementById("autoSlideBtn").onclick = toggleAutoSlide;
+    document.getElementById("webcamBtn").onclick = toggleWebcamGesture;
+
+    // ==============================
+    // 초기 실행
+    // ==============================
+
+    createSparkles();
+    loadArtworks();
+    renderGallery();
+    renderAdminList();
+  </script>
+</body>
+</html>
